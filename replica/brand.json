@@ -1,0 +1,21 @@
+{
+  "brand": "SquareUp",
+  "domain": "squareup.app",
+  "avoid": [
+    "Splitwise",
+    "Splitwise Inc",
+    "EvenSplit",
+    "Paktis"
+  ],
+  "domains": [
+    "splitwise.com",
+    "kb.splitwise.com",
+    "dev.splitwise.com"
+  ],
+  "colors": [
+    "#1cc29f",
+    "#5bc5a7",
+    "#ff652f",
+    "#2563eb"
+  ]
+}

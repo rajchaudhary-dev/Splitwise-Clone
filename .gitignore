@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Next.js build & generated types
+.next/
+out/
+next-env.d.ts
+
+# TypeScript & test artifacts
+*.tsbuildinfo
+.test-dist/
+coverage/
+playwright-report/
+test-results/
+
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# Deployment & tooling
+.vercel/
+.agents/
+*.log
+
+# OS files
+.DS_Store
+Thumbs.db
