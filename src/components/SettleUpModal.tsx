@@ -1,190 +1,197 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { ArrowLeftRight } from 'lucide-react';
-import { parseToCents, SUPPORTED_CURRENCIES } from '@/lib/ledger';
-import { useStore, userDisplayName } from '@/lib/store';
+import QRCode from 'qrcode';
+import { ExternalLink } from 'lucide-react';
+import { createSupabaseBrowserClient } from '@/lib/supabase/client';
+import { parseToPaise } from '@/lib/ledger';
 import { Button } from './ui/Button';
 import { Input } from './ui/Input';
 import { Modal } from './ui/Modal';
 
+export interface SettleMember {
+  userId: string;
+  fullName: string;
+  upiId?: string | null;
+}
+
+export interface SettlePreset {
+  fromUserId?: string;
+  toUserId?: string;
+  amountPaise?: number;
+}
+
 export function SettleUpModal({
   open,
   onClose,
-  defaultGroupId = null,
-  defaultPayerId,
-  defaultRecipientId,
-  defaultAmountCents,
-  defaultCurrencyCode = 'USD',
+  groupId,
+  members,
+  currentUserId,
+  preset,
+  onSettled,
 }: {
   open: boolean;
   onClose: () => void;
-  defaultGroupId?: string | null;
-  defaultPayerId?: string;
-  defaultRecipientId?: string;
-  defaultAmountCents?: number;
-  defaultCurrencyCode?: string;
+  groupId: string;
+  members: SettleMember[];
+  currentUserId: string | null;
+  preset?: SettlePreset | null;
+  onSettled: () => void;
 }) {
-  const { state, currentUser, recordSettlement, pushToast } = useStore();
-  const [groupId, setGroupId] = useState<string | null>(defaultGroupId);
-  const [payerId, setPayerId] = useState(defaultPayerId ?? currentUser?.id ?? 'u-alex');
-  const [recipientId, setRecipientId] = useState(defaultRecipientId ?? 'u-sam');
-  const [amountStr, setAmountStr] = useState(
-    defaultAmountCents && defaultAmountCents > 0 ? (defaultAmountCents / 100).toFixed(2) : ''
-  );
-  const [currencyCode, setCurrencyCode] = useState(defaultCurrencyCode);
-  const [expenseDate, setExpenseDate] = useState(new Date().toISOString().slice(0, 10));
-  const [notes, setNotes] = useState('');
+  const [fromUserId, setFromUserId] = useState('');
+  const [toUserId, setToUserId] = useState('');
+  const [amountInput, setAmountInput] = useState('');
+  const [note, setNote] = useState('');
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!open) return;
-    setGroupId(defaultGroupId);
-    setPayerId(defaultPayerId ?? currentUser?.id ?? 'u-alex');
-    setRecipientId(
-      defaultRecipientId ??
-        state.users.find((u) => u.id !== (defaultPayerId ?? currentUser?.id))?.id ??
-        'u-sam'
-    );
-    setAmountStr(defaultAmountCents && defaultAmountCents > 0 ? (defaultAmountCents / 100).toFixed(2) : '');
-    setCurrencyCode(defaultCurrencyCode);
     setError('');
-  }, [open, defaultGroupId, defaultPayerId, defaultRecipientId, defaultAmountCents, defaultCurrencyCode, currentUser, state.users]);
+    setNote('');
 
-  const activeGroups = state.groups.filter((g) => !g.deletedAt);
+    const defaultFrom =
+      preset?.fromUserId ??
+      (currentUserId && members.some((m) => m.userId === currentUserId)
+        ? currentUserId
+        : members[0]?.userId ?? '');
 
-  const handleSwap = () => {
-    setPayerId(recipientId);
-    setRecipientId(payerId);
-  };
+    const defaultTo =
+      preset?.toUserId ?? (members.find((m) => m.userId !== defaultFrom)?.userId ?? '');
 
-  const handleSubmit = (e: React.FormEvent) => {
+    setFromUserId(defaultFrom);
+    setToUserId(defaultTo);
+    setAmountInput(
+      preset?.amountPaise && preset.amountPaise > 0
+        ? (preset.amountPaise / 100).toFixed(2)
+        : ''
+    );
+  }, [open, preset, members, currentUserId]);
+
+  const recipient = members.find((m) => m.userId === toUserId);
+  const parsedPaise = parseToPaise(amountInput);
+  const canShowUpi = Boolean(
+    open && recipient?.upiId && parsedPaise && fromUserId && toUserId && fromUserId !== toUserId
+  );
+
+  const upiUrl = canShowUpi
+    ? `upi://pay?pa=${encodeURIComponent(recipient!.upiId!)}&pn=${encodeURIComponent(
+        recipient!.fullName
+      )}&am=${(parsedPaise! / 100).toFixed(2)}&cu=INR&tn=${encodeURIComponent(
+        note.trim() || 'EvenTab settlement'
+      )}`
+    : null;
+
+  useEffect(() => {
+    let active = true;
+    if (!upiUrl) {
+      setQrDataUrl(null);
+      return;
+    }
+    QRCode.toDataURL(upiUrl, { width: 168, margin: 1 })
+      .then((url) => {
+        if (active) setQrDataUrl(url);
+      })
+      .catch(() => {
+        if (active) setQrDataUrl(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [upiUrl]);
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const amountCents = parseToCents(amountStr);
-    if (!amountCents) {
-      setError('Enter a valid positive amount (e.g., 25.00).');
+    if (saving) return;
+    setError('');
+
+    if (!fromUserId || !toUserId) {
+      setError('Select both payer and recipient.');
       return;
     }
-    const res = recordSettlement({
-      groupId,
-      payerId,
-      recipientId,
-      amountCents,
-      currencyCode,
-      expenseDate,
-      notes,
-    });
-    if (!res.ok) {
-      setError(res.error);
+    if (fromUserId === toUserId) {
+      setError('Payer and recipient must differ.');
       return;
     }
-    pushToast({ variant: 'success', message: 'Payment recorded.' });
-    onClose();
+    if (!parsedPaise) {
+      setError('Enter a valid amount greater than ₹0.00.');
+      return;
+    }
+
+    const supabase = createSupabaseBrowserClient();
+    if (!supabase) {
+      setError('Supabase is not configured.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const { error: rpcErr } = await supabase.rpc('record_settlement', {
+        p_group_id: groupId,
+        p_from_user_id: fromUserId,
+        p_to_user_id: toUserId,
+        p_amount_paise: parsedPaise,
+        p_note: note.trim(),
+      });
+      if (rpcErr) {
+        setError(rpcErr.message);
+        return;
+      }
+      onSettled();
+      onClose();
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="Record a settlement" size="sm">
-      <form onSubmit={handleSubmit} className="space-y-4">
-        <div className="flex items-end gap-2">
-          <div className="flex-1 flex flex-col gap-1.5">
-            <label htmlFor="settle-payer" className="text-xs font-medium text-text-muted">
+    <Modal open={open} onClose={onClose} title="Settle up" size="sm">
+      <form onSubmit={handleSubmit} noValidate className="space-y-4">
+        <p className="text-xs text-text-muted">
+          Records a full or partial payment in your group ledger. Confirm below after paying.
+        </p>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="settle-from" className="text-sm font-medium text-text">
               Who paid
             </label>
             <select
-              id="settle-payer"
-              value={payerId}
-              onChange={(e) => setPayerId(e.target.value)}
-              className="h-10 px-2.5 bg-bg border border-border-input rounded-sm text-sm text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              id="settle-from"
+              value={fromUserId}
+              onChange={(e) => {
+                setFromUserId(e.target.value);
+                if (error) setError('');
+              }}
+              className="h-11 md:h-10 px-3 bg-bg border border-border-input rounded-sm text-sm text-text focus:outline-none focus:border-accent"
             >
-              {state.users.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {userDisplayName(u)}
+              {members.map((m) => (
+                <option key={m.userId} value={m.userId}>
+                  {m.fullName}
+                  {m.userId === currentUserId ? ' (you)' : ''}
                 </option>
               ))}
             </select>
           </div>
 
-          <button
-            type="button"
-            onClick={handleSwap}
-            aria-label="Swap payer and recipient"
-            className="h-10 px-2.5 rounded-sm border border-border bg-surface hover:bg-surface-subtle text-text-muted hover:text-text"
-          >
-            <ArrowLeftRight className="w-4 h-4" aria-hidden="true" />
-          </button>
-
-          <div className="flex-1 flex flex-col gap-1.5">
-            <label htmlFor="settle-recipient" className="text-xs font-medium text-text-muted">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="settle-to" className="text-sm font-medium text-text">
               Paid to
             </label>
             <select
-              id="settle-recipient"
-              value={recipientId}
-              onChange={(e) => setRecipientId(e.target.value)}
-              className="h-10 px-2.5 bg-bg border border-border-input rounded-sm text-sm text-text focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              id="settle-to"
+              value={toUserId}
+              onChange={(e) => {
+                setToUserId(e.target.value);
+                if (error) setError('');
+              }}
+              className="h-11 md:h-10 px-3 bg-bg border border-border-input rounded-sm text-sm text-text focus:outline-none focus:border-accent"
             >
-              {state.users.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {userDisplayName(u)}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-3 gap-2">
-          <div className="col-span-2">
-            <Input
-              label="Amount"
-              prefixText={currencyCode}
-              placeholder="0.00"
-              value={amountStr}
-              onChange={(e) => setAmountStr(e.target.value)}
-              error={error}
-              required
-            />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="settle-currency" className="text-sm font-medium text-text">
-              Currency
-            </label>
-            <select
-              id="settle-currency"
-              value={currencyCode}
-              onChange={(e) => setCurrencyCode(e.target.value)}
-              className="h-10 px-2.5 bg-bg border border-border-input rounded-sm text-sm text-text"
-            >
-              {SUPPORTED_CURRENCIES.map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.code}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          <Input
-            label="Date"
-            type="date"
-            value={expenseDate}
-            onChange={(e) => setExpenseDate(e.target.value)}
-            required
-          />
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="settle-group" className="text-sm font-medium text-text">
-              Group (optional)
-            </label>
-            <select
-              id="settle-group"
-              value={groupId ?? ''}
-              onChange={(e) => setGroupId(e.target.value || null)}
-              className="h-10 px-2.5 bg-bg border border-border-input rounded-sm text-sm text-text"
-            >
-              <option value="">Non-group balance</option>
-              {activeGroups.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.name}
+              {members.map((m) => (
+                <option key={m.userId} value={m.userId}>
+                  {m.fullName}
+                  {m.userId === currentUserId ? ' (you)' : ''}
                 </option>
               ))}
             </select>
@@ -192,17 +199,74 @@ export function SettleUpModal({
         </div>
 
         <Input
-          label="Notes (optional)"
-          placeholder="e.g., Bank transfer / cash"
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
+          label="Amount"
+          prefixText="₹"
+          inputMode="decimal"
+          placeholder="0.00"
+          value={amountInput}
+          onChange={(e) => {
+            setAmountInput(e.target.value);
+            if (error) setError('');
+          }}
+          required
         />
 
+        <Input
+          label="Note (optional)"
+          placeholder="UPI, cash..."
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          maxLength={200}
+        />
+
+        {upiUrl && (
+          <div className="p-3.5 rounded-sm border border-border bg-bg space-y-3">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-text">Pay via UPI</span>
+              <span className="font-mono text-text-muted">{recipient?.upiId}</span>
+            </div>
+
+            {/* Mobile: deep link button */}
+            <a
+              href={upiUrl}
+              className="md:hidden inline-flex items-center justify-center gap-2 w-full h-11 rounded-sm bg-accent text-accent-fg text-sm font-semibold hover:bg-accent-hover shadow-cap"
+            >
+              Open UPI app
+              <ExternalLink className="w-4 h-4 shrink-0" aria-hidden="true" />
+            </a>
+
+            {/* Desktop: QR code */}
+            {qrDataUrl && (
+              <div className="hidden md:flex items-center gap-4">
+                <img
+                  src={qrDataUrl}
+                  alt={`UPI QR code for ${recipient?.fullName}`}
+                  width={120}
+                  height={120}
+                  className="rounded-sm border border-border bg-white p-1 shrink-0"
+                />
+                <p className="text-xs text-text-muted leading-relaxed">
+                  Scan with any UPI app to pay {recipient?.fullName}. After paying, click{' '}
+                  <strong className="font-semibold text-text">Record payment</strong> below.
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {error && (
+          <p role="alert" className="text-sm text-danger bg-danger-surface rounded-sm px-3 py-2">
+            {error}
+          </p>
+        )}
+
         <div className="flex justify-end gap-2 pt-2">
-          <Button variant="secondary" onClick={onClose}>
+          <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button type="submit">Record payment</Button>
+          <Button type="submit" loading={saving}>
+            Record payment
+          </Button>
         </div>
       </form>
     </Modal>

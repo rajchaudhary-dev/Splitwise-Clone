@@ -1,148 +1,223 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
-import { useStore } from '@/lib/store';
+import { BrandMark } from '@/components/BrandMark';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 
-export default function LoginPage() {
+function LoginForm() {
   const router = useRouter();
-  const { logIn } = useStore();
-  const [email, setEmail] = useState('alex@example.com');
-  const [password, setPassword] = useState('demo1234');
+  const searchParams = useSearchParams();
+  const nextRaw = searchParams.get('next');
+  const nextPath =
+    nextRaw && nextRaw.startsWith('/') && !nextRaw.startsWith('//') ? nextRaw : '/dashboard';
+
+  const [mode, setMode] = useState<'login' | 'forgot'>('login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [emailError, setEmailError] = useState('');
+  const [passwordError, setPasswordError] = useState('');
+  const [formError, setFormError] = useState('');
   const [resetSent, setResetSent] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError('');
-    setLoading(true);
-    try {
-      const supabase = createSupabaseBrowserClient();
-      if (supabase && email.trim() !== 'alex@example.com') {
-        const { error: authErr } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
+    if (loading) return;
+
+    setEmailError('');
+    setPasswordError('');
+    setFormError('');
+
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !trimmedEmail.includes('@')) {
+      setEmailError('Enter a valid email address.');
+      return;
+    }
+
+    const supabase = createSupabaseBrowserClient();
+    if (!supabase) {
+      setFormError('Supabase is not configured.');
+      return;
+    }
+
+    if (mode === 'forgot') {
+      setLoading(true);
+      try {
+        const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
+          redirectTo: `${window.location.origin}/auth/callback?next=/reset-password`,
         });
-        if (authErr) {
-          setError(authErr.message);
+        if (error) {
+          setFormError(error.message);
           return;
         }
-        await fetch('/api/auth/claim-invites', { method: 'POST' }).catch(() => null);
-        router.push('/dashboard');
-        return;
+        setResetSent(true);
+      } finally {
+        setLoading(false);
       }
+      return;
+    }
 
-      const res = logIn(email);
-      if (!res.ok) {
-        setError(res.error);
+    if (!password) {
+      setPasswordError('Enter your password.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const { error } = await supabase.auth.signInWithPassword({
+        email: trimmedEmail,
+        password,
+      });
+      if (error) {
+        setFormError(error.message);
         return;
       }
-      router.push('/dashboard');
+      router.push(nextPath);
+      router.refresh();
     } finally {
       setLoading(false);
     }
   };
 
-  const handlePasswordReset = async () => {
-    setError('');
-    const supabase = createSupabaseBrowserClient();
-    if (supabase && email.trim()) {
-      const { error: resetErr } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: `${window.location.origin}/auth/callback?next=/account/settings`,
-      });
-      if (resetErr) {
-        setError(resetErr.message);
-        return;
-      }
-    }
-    setResetSent(true);
-  };
-
-  const handleGoogleLogin = async () => {
-    const supabase = createSupabaseBrowserClient();
-    if (!supabase) {
-      setError('Supabase is not configured for OAuth in this environment.');
-      return;
-    }
-    await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: `${window.location.origin}/auth/callback` },
-    });
-  };
-
   return (
-    <div className="min-h-screen bg-surface flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-bg border border-border rounded-lg shadow-card p-6 sm:p-8 space-y-6">
-        <div className="space-y-1">
-          <Link href="/" className="text-lg font-bold text-accent">
-            SquareUp
-          </Link>
-          <h1 className="text-xl font-bold text-text">Welcome back</h1>
+    <div className="min-h-screen bg-bg flex items-center justify-center p-4">
+      <div className="w-full max-w-md bg-surface border border-border rounded-md shadow-card p-6 sm:p-8 space-y-6 animate-rise">
+        <div className="space-y-2">
+          <BrandMark href="/" />
+          <h1 className="font-display font-normal text-4xl tracking-tight text-text leading-none pt-2">
+            {mode === 'login' ? 'Log in' : 'Reset password'}
+          </h1>
           <p className="text-sm text-text-muted">
-            Sign in with <span className="font-mono">alex@example.com</span> for the demo workspace, or use your registered account.
+            {mode === 'login'
+              ? 'Sign in with your email and password.'
+              : 'Enter your email and we will send a password reset link.'}
           </p>
         </div>
 
-        <Button variant="secondary" className="w-full" onClick={handleGoogleLogin}>
-          Continue with Google
-        </Button>
-
-        <div className="relative flex items-center justify-center">
-          <span className="border-t border-border w-full" />
-          <span className="bg-bg px-3 text-xs text-text-muted uppercase">or</span>
-          <span className="border-t border-border w-full" />
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <Input
-            label="Email"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-          />
-          <Input
-            label="Password"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
-
-          {error && (
-            <p className="text-xs text-danger bg-danger-surface p-2.5 rounded-sm" role="alert">
-              {error}
+        {resetSent ? (
+          <div className="space-y-4">
+            <p
+              role="status"
+              className="text-sm text-success bg-success-surface rounded-sm px-3 py-2.5"
+            >
+              Reset link sent to <strong className="font-semibold">{email.trim()}</strong>. Check
+              your inbox.
             </p>
-          )}
-          {resetSent && (
-            <p className="text-xs text-success bg-success-surface p-2.5 rounded-sm" role="status">
-              Password reset link sent if an account exists for {email}.
-            </p>
-          )}
+            <Button
+              type="button"
+              variant="secondary"
+              className="w-full"
+              onClick={() => {
+                setResetSent(false);
+                setMode('login');
+              }}
+            >
+              Back to log in
+            </Button>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} noValidate className="space-y-4">
+            <Input
+              label="Email"
+              type="email"
+              autoComplete="email"
+              placeholder="you@example.com"
+              value={email}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (emailError) setEmailError('');
+              }}
+              error={emailError}
+              required
+            />
 
-          <Button type="submit" className="w-full" size="lg" loading={loading}>
-            Log in
-          </Button>
-        </form>
+            {mode === 'login' && (
+              <div className="space-y-1.5">
+                <Input
+                  label="Password"
+                  type="password"
+                  autoComplete="current-password"
+                  placeholder="Your password"
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (passwordError) setPasswordError('');
+                  }}
+                  error={passwordError}
+                  required
+                />
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFormError('');
+                      setPasswordError('');
+                      setMode('forgot');
+                    }}
+                    className="text-xs font-medium text-accent-ink hover:underline"
+                  >
+                    Forgot password?
+                  </button>
+                </div>
+              </div>
+            )}
 
-        <div className="flex items-center justify-between text-xs text-text-muted">
-          <button
-            type="button"
-            onClick={handlePasswordReset}
-            className="hover:underline text-accent"
+            {formError && (
+              <p
+                role="alert"
+                className="text-sm text-danger bg-danger-surface border border-danger/20 rounded-sm px-3 py-2"
+              >
+                {formError}
+              </p>
+            )}
+
+            <Button type="submit" loading={loading} className="w-full">
+              {mode === 'login' ? 'Log in' : 'Send reset link'}
+            </Button>
+
+            {mode === 'forgot' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFormError('');
+                  setMode('login');
+                }}
+                className="w-full text-center text-xs font-medium text-text-muted hover:text-text py-1"
+              >
+                Back to log in
+              </button>
+            )}
+          </form>
+        )}
+
+        <p className="text-sm text-text-muted text-center">
+          New to EvenTab?{' '}
+          <Link
+            href={nextPath !== '/dashboard' ? `/signup?next=${encodeURIComponent(nextPath)}` : '/signup'}
+            className="font-semibold text-accent-ink hover:underline"
           >
-            Forgot password?
-          </button>
-          <Link href="/signup" className="text-accent font-semibold hover:underline">
             Create an account
           </Link>
-        </div>
+        </p>
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-bg flex items-center justify-center p-4">
+          <div className="w-full max-w-md h-80 bg-surface border border-border rounded-md animate-pulse" />
+        </div>
+      }
+    >
+      <LoginForm />
+    </Suspense>
   );
 }

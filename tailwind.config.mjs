@@ -21,6 +21,7 @@ const config = {
           DEFAULT: 'var(--color-accent)',
           hover: 'var(--color-accent-hover)',
           fg: 'var(--color-on-accent)',
+          ink: 'var(--color-accent-ink)',
         },
         danger: {
           DEFAULT: 'var(--color-danger)',
@@ -36,40 +37,21 @@ const config = {
         },
       },
       fontFamily: {
-        sans: ['var(--font-sans)'],
-        mono: ['var(--font-mono)'],
-      },
-      fontSize: {
-        xs: ['12px', { lineHeight: '16px', fontWeight: '500' }],
-        sm: ['14px', { lineHeight: '20px', fontWeight: '400' }],
-        base: ['16px', { lineHeight: '24px', fontWeight: '400' }],
-        lg: ['20px', { lineHeight: '28px', fontWeight: '600' }],
-        xl: ['28px', { lineHeight: '34px', fontWeight: '700' }],
-        display: ['40px', { lineHeight: '44px', fontWeight: '700' }],
+        display: ['var(--font-sans)', 'system-ui', 'sans-serif'],
+        sans: ['var(--font-sans)', 'system-ui', 'sans-serif'],
+        mono: ['var(--font-sans)', 'system-ui', 'sans-serif'],
       },
       borderRadius: {
-        sm: 'var(--radius-sm)',
-        md: 'var(--radius-md)',
-        lg: 'var(--radius-lg)',
-        pill: 'var(--radius-pill)',
-      },
-      boxShadow: {
-        card: 'var(--shadow-card)',
-        pop: 'var(--shadow-pop)',
-      },
-      transitionDuration: {
-        fast: 'var(--motion-fast)',
-        base: 'var(--motion-base)',
-      },
-      transitionTimingFunction: {
-        ease: 'var(--motion-ease)',
+        sm: '6px',
+        md: '6px',
+        lg: '6px',
+        pill: '6px',
       },
       maxWidth: {
         content: 'var(--layout-max-width)',
       },
       spacing: {
         sidebar: 'var(--layout-sidebar-width)',
-        'right-panel': 'var(--layout-right-panel-width)',
         header: 'var(--layout-header-height)',
       },
     },

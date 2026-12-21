@@ -1,155 +1,255 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { HandCoins, Plus, Receipt } from 'lucide-react';
-import { formatCents } from '@/lib/ledger';
-import { useStore, userDisplayName } from '@/lib/store';
+import { useRouter } from 'next/navigation';
+import { ChevronRight, Plus, Users } from 'lucide-react';
+import { createSupabaseBrowserClient } from '@/lib/supabase/client';
+import { formatPaise } from '@/lib/ledger';
 import { AppShell } from '@/components/AppShell';
-import { BalanceSummaryCard } from '@/components/ui/BalanceSummaryCard';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { ExpenseModal } from '@/components/ExpenseModal';
-import { SettleUpModal } from '@/components/SettleUpModal';
+import { CreateGroupModal } from '@/components/CreateGroupModal';
+
+interface GroupBalanceRow {
+  id: string;
+  name: string;
+  archivedAt: string | null;
+  netPaise: number;
+}
 
 export default function DashboardPage() {
-  const { hydrated, currentUser, getDashboardSummary } = useStore();
-  const [expenseOpen, setExpenseOpen] = useState(false);
-  const [settleOpen, setSettleOpen] = useState(false);
+  const router = useRouter();
+  const [groups, setGroups] = useState<GroupBalanceRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
 
-  const summary = getDashboardSummary();
-  const youOweList = summary.friendBalances.filter((fb) =>
-    Object.values(fb.netByCurrency).some((v) => v < 0)
-  );
-  const owedToYouList = summary.friendBalances.filter((fb) =>
-    Object.values(fb.netByCurrency).some((v) => v > 0)
-  );
+  const loadDashboard = useCallback(async () => {
+    setError('');
+    setLoading(true);
+    const supabase = createSupabaseBrowserClient();
+    if (!supabase) {
+      setError('Supabase is not configured.');
+      setLoading(false);
+      return;
+    }
+
+    const {
+      data: { user },
+      error: authErr,
+    } = await supabase.auth.getUser();
+    if (authErr || !user) {
+      router.replace('/login?next=/dashboard');
+      return;
+    }
+
+    const [groupsRes, balancesRes] = await Promise.all([
+      supabase.from('groups').select('id, name, archived_at').order('created_at', { ascending: false }),
+      supabase
+        .from('group_member_balances')
+        .select('group_id, net_paise')
+        .eq('user_id', user.id),
+    ]);
+
+    if (groupsRes.error) {
+      setError(groupsRes.error.message);
+      setLoading(false);
+      return;
+    }
+    if (balancesRes.error) {
+      setError(balancesRes.error.message);
+      setLoading(false);
+      return;
+    }
+
+    const balanceMap = new Map<string, number>();
+    for (const row of balancesRes.data ?? []) {
+      balanceMap.set(row.group_id, Number(row.net_paise ?? 0));
+    }
+
+    setGroups(
+      (groupsRes.data ?? []).map((g) => ({
+        id: g.id,
+        name: g.name,
+        archivedAt: g.archived_at ?? null,
+        netPaise: balanceMap.get(g.id) ?? 0,
+      }))
+    );
+    setLoading(false);
+  }, [router]);
+
+  useEffect(() => {
+    loadDashboard();
+  }, [loadDashboard]);
+
+  const activeGroups = groups.filter((g) => !g.archivedAt);
+  const archivedGroups = groups.filter((g) => Boolean(g.archivedAt));
+  const totalNetPaise = activeGroups.reduce((acc, g) => acc + g.netPaise, 0);
+
+  const netLabel =
+    totalNetPaise > 0
+      ? 'Overall, you are owed'
+      : totalNetPaise < 0
+      ? 'Overall, you owe'
+      : 'All settled up';
+
+  const netColor =
+    totalNetPaise > 0 ? 'text-success' : totalNetPaise < 0 ? 'text-danger' : 'text-text-muted';
 
   return (
-    <AppShell>
-      <div className="space-y-6">
+    <AppShell
+      groups={activeGroups.map((g) => ({ id: g.id, name: g.name }))}
+      onGroupCreated={(groupId) => router.push(`/groups/${groupId}`)}
+    >
+      <div className="space-y-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-xl font-bold text-text">Dashboard</h1>
-            <p className="text-sm text-text-muted">
-              Overview of what you owe and what friends owe you.
-            </p>
+            <h1 className="font-display font-normal text-4xl sm:text-5xl tracking-tight text-text leading-none">
+              Dashboard
+            </h1>
+            <p className="text-sm text-text-muted">Your net balance across all groups.</p>
           </div>
-          <div className="flex items-center gap-2">
-            <Button variant="primary" onClick={() => setExpenseOpen(true)}>
-              <Plus className="w-4 h-4" aria-hidden="true" />
-              Add an expense
-            </Button>
-            <Button variant="secondary" onClick={() => setSettleOpen(true)}>
-              <HandCoins className="w-4 h-4" aria-hidden="true" />
-              Settle up
-            </Button>
-          </div>
+          <Button onClick={() => setCreateOpen(true)}>
+            <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+            New group
+          </Button>
         </div>
 
-        <BalanceSummaryCard
-          loading={!hydrated}
-          netByCurrency={summary.netByCurrency}
-          totalYouOweByCurrency={summary.totalYouOweByCurrency}
-          totalOwedByCurrency={summary.totalOwedByCurrency}
-          defaultCurrency={currentUser?.defaultCurrency ?? 'USD'}
-        />
+        {/* Single Net Balance */}
+        {loading ? (
+          <div
+            className="h-28 rounded-lg bg-surface border border-border animate-pulse"
+            role="status"
+            aria-label="Loading balance"
+          />
+        ) : (
+          <section className="rounded-lg bg-surface border border-border shadow-card p-6 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="text-sm font-medium text-text-muted">{netLabel}</p>
+              <p
+                className={`mt-1.5 font-mono text-3xl sm:text-4xl font-bold tracking-[-0.02em] tabular-nums ${netColor}`}
+              >
+                {totalNetPaise === 0
+                  ? formatPaise(0)
+                  : `${totalNetPaise > 0 ? '+' : '-'}${formatPaise(Math.abs(totalNetPaise))}`}
+              </p>
+            </div>
+            <span className="text-xs font-medium text-text-muted px-2.5 py-1 rounded-pill bg-surface-subtle">
+              {activeGroups.length} {activeGroups.length === 1 ? 'group' : 'groups'}
+            </span>
+          </section>
+        )}
 
-        {hydrated && youOweList.length === 0 && owedToYouList.length === 0 ? (
-          <div className="border border-border rounded-md bg-bg">
+        {error && (
+          <div
+            role="alert"
+            className="p-4 rounded-md border border-danger/30 bg-danger-surface text-sm text-danger flex items-center justify-between gap-3"
+          >
+            <span>{error}</span>
+            <Button variant="secondary" size="sm" onClick={loadDashboard}>
+              Retry
+            </Button>
+          </div>
+        )}
+
+        {/* Groups List */}
+        {!loading && !error && activeGroups.length === 0 ? (
+          <div className="rounded-lg border border-border bg-surface shadow-card">
             <EmptyState
-              icon={<Receipt className="w-6 h-6" aria-hidden="true" />}
-              title="You are all settled up"
-              description="Add a shared bill with a friend or group to track balances here."
+              icon={<Users className="w-6 h-6" aria-hidden="true" />}
+              title="No active groups"
+              description="Create a group or open an invite link from a friend to start splitting expenses."
               action={
-                <Button onClick={() => setExpenseOpen(true)}>
-                  <Plus className="w-4 h-4" aria-hidden="true" />
-                  Add an expense
+                <Button onClick={() => setCreateOpen(true)}>
+                  <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  Create a group
                 </Button>
               }
             />
           </div>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* You owe */}
-            <section className="border border-border rounded-md bg-bg overflow-hidden">
-              <div className="px-4 py-3 bg-surface border-b border-border flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-text">You owe</h2>
-                <span className="text-xs text-text-muted">{youOweList.length} people</span>
-              </div>
-              {youOweList.length === 0 ? (
-                <p className="p-4 text-sm text-text-muted">You do not owe anyone right now.</p>
-              ) : (
-                <div className="divide-y divide-border">
-                  {youOweList.map(({ friend, netByCurrency }) => (
-                    <Link
-                      key={friend.id}
-                      href={`/friends/${friend.id}`}
-                      className="flex items-center justify-between px-4 py-3 hover:bg-surface transition-colors"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span className="w-8 h-8 rounded-pill bg-danger-surface text-danger text-xs font-bold flex items-center justify-center shrink-0">
-                          {friend.firstName.charAt(0).toUpperCase()}
-                        </span>
-                        <span className="text-sm font-medium text-text truncate">
-                          {userDisplayName(friend)}
-                        </span>
-                      </div>
-                      <div className="text-right font-mono text-sm font-semibold text-danger tabular-nums">
-                        {Object.entries(netByCurrency)
-                          .filter(([, v]) => v < 0)
-                          .map(([cur, v]) => (
-                            <div key={cur}>you owe {formatCents(Math.abs(v), cur)}</div>
-                          ))}
-                      </div>
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </section>
+          !loading && (
+            <section className="space-y-3">
+              <h2 className="text-sm font-semibold text-text-muted">Your groups</h2>
+              <div className="rounded-lg border border-border bg-surface shadow-card divide-y divide-border overflow-hidden">
+                {activeGroups.map((g) => {
+                  const statusText =
+                    g.netPaise > 0
+                      ? `owes you ${formatPaise(g.netPaise)}`
+                      : g.netPaise < 0
+                      ? `you owe ${formatPaise(Math.abs(g.netPaise))}`
+                      : 'settled up';
+                  const tone =
+                    g.netPaise > 0
+                      ? 'text-success bg-success-surface'
+                      : g.netPaise < 0
+                      ? 'text-danger bg-danger-surface'
+                      : 'text-text-muted bg-surface-subtle';
 
-            {/* You are owed */}
-            <section className="border border-border rounded-md bg-bg overflow-hidden">
-              <div className="px-4 py-3 bg-surface border-b border-border flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-text">You are owed</h2>
-                <span className="text-xs text-text-muted">{owedToYouList.length} people</span>
-              </div>
-              {owedToYouList.length === 0 ? (
-                <p className="p-4 text-sm text-text-muted">No one owes you right now.</p>
-              ) : (
-                <div className="divide-y divide-border">
-                  {owedToYouList.map(({ friend, netByCurrency }) => (
+                  return (
                     <Link
-                      key={friend.id}
-                      href={`/friends/${friend.id}`}
-                      className="flex items-center justify-between px-4 py-3 hover:bg-surface transition-colors"
+                      key={g.id}
+                      href={`/groups/${g.id}`}
+                      className="flex items-center justify-between gap-4 px-5 py-4 hover:bg-surface-subtle/50 transition-colors min-h-[64px] group"
                     >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span className="w-8 h-8 rounded-pill bg-success-surface text-success text-xs font-bold flex items-center justify-center shrink-0">
-                          {friend.firstName.charAt(0).toUpperCase()}
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <span
+                          aria-hidden="true"
+                          className="w-9 h-9 rounded-md bg-surface-subtle border border-border text-text font-bold text-sm flex items-center justify-center shrink-0"
+                        >
+                          {g.name.charAt(0).toUpperCase()}
                         </span>
-                        <span className="text-sm font-medium text-text truncate">
-                          {userDisplayName(friend)}
-                        </span>
+                        <span className="text-sm font-semibold text-text truncate">{g.name}</span>
                       </div>
-                      <div className="text-right font-mono text-sm font-semibold text-success tabular-nums">
-                        {Object.entries(netByCurrency)
-                          .filter(([, v]) => v > 0)
-                          .map(([cur, v]) => (
-                            <div key={cur}>owes you {formatCents(v, cur)}</div>
-                          ))}
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <span
+                          className={`font-mono text-xs font-semibold tabular-nums px-2.5 py-1 rounded-pill ${tone}`}
+                        >
+                          {statusText}
+                        </span>
+                        <ChevronRight
+                          className="w-4 h-4 text-text-muted group-hover:translate-x-0.5 transition-transform"
+                          aria-hidden="true"
+                        />
                       </div>
                     </Link>
-                  ))}
-                </div>
-              )}
+                  );
+                })}
+              </div>
             </section>
-          </div>
+          )
+        )}
+
+        {!loading && archivedGroups.length > 0 && (
+          <section className="space-y-2">
+            <h2 className="text-xs font-semibold text-text-muted uppercase tracking-wider">
+              Archived groups
+            </h2>
+            <div className="rounded-md border border-border bg-surface/60 divide-y divide-border overflow-hidden">
+              {archivedGroups.map((g) => (
+                <Link
+                  key={g.id}
+                  href={`/groups/${g.id}`}
+                  className="flex items-center justify-between px-4 py-3 text-sm text-text-muted hover:text-text hover:bg-surface-subtle/40 transition-colors"
+                >
+                  <span className="truncate">{g.name}</span>
+                  <span className="text-xs">Archived</span>
+                </Link>
+              ))}
+            </div>
+          </section>
         )}
       </div>
 
-      <ExpenseModal open={expenseOpen} onClose={() => setExpenseOpen(false)} />
-      <SettleUpModal open={settleOpen} onClose={() => setSettleOpen(false)} />
+      <CreateGroupModal
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        onCreated={(groupId) => {
+          setCreateOpen(false);
+          router.push(`/groups/${groupId}`);
+        }}
+      />
     </AppShell>
   );
 }

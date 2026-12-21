@@ -37,7 +37,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-text/50 p-0 md:p-4"
+      className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/40 p-0 md:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
@@ -46,7 +46,7 @@ export function Modal({
       }}
     >
       <div
-        className={`w-full bg-bg border border-border shadow-pop rounded-t-lg md:rounded-lg max-h-[92vh] flex flex-col ${
+        className={`w-full bg-bg border border-border rounded-t-[6px] md:rounded-[6px] max-h-[92vh] flex flex-col ${
           size === 'sm' ? 'md:max-w-md' : 'md:max-w-xl'
         }`}
         onClick={(e) => e.stopPropagation()}

@@ -3,133 +3,100 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { computeSplitShares, parseToCents, simplifyDebts } = require('../.test-dist/ledger.js');
+const { computeSplits, parseToPaise, simplifyDebts } = require('../.test-dist/ledger.js');
 
-test('parseToCents parses valid currency strings accurately', () => {
-  assert.equal(parseToCents('10.00'), 1000);
-  assert.equal(parseToCents('1,234.56'), 123456);
-  assert.equal(parseToCents('0.01'), 1);
-  assert.equal(parseToCents('0.00'), null);
-  assert.equal(parseToCents('-5.00'), null);
-  assert.equal(parseToCents('abc'), null);
+test('parseToPaise parses valid INR strings into integer paise', () => {
+  assert.equal(parseToPaise('10.00'), 1000);
+  assert.equal(parseToPaise('1,234.56'), 123456);
+  assert.equal(parseToPaise('0.01'), 1);
+  assert.equal(parseToPaise('0.00'), null);
+  assert.equal(parseToPaise('-5.00'), null);
+  assert.equal(parseToPaise('abc'), null);
 });
 
-test('F02-E1: equal 3-way split of $10.00 preserves exact 1000 cents', () => {
-  const res = computeSplitShares({
-    costCents: 1000,
-    payers: [{ userId: 'u-1', paidCents: 1000 }],
-    participants: [{ userId: 'u-1' }, { userId: 'u-2' }, { userId: 'u-3' }],
-    method: 'equal',
+test('equal 3-way split of ₹10.00 (1000 paise) gives deterministic remainder to lowest userId', () => {
+  const res = computeSplits({
+    amountPaise: 1000,
+    participants: [{ userId: 'u-3' }, { userId: 'u-1' }, { userId: 'u-2' }],
+    splitType: 'equal',
   });
   assert.equal(res.ok, true);
   if (!res.ok) return;
-  const totalOwed = res.shares.reduce((a, s) => a + s.owedCents, 0);
-  const totalPaid = res.shares.reduce((a, s) => a + s.paidCents, 0);
-  assert.equal(totalOwed, 1000);
-  assert.equal(totalPaid, 1000);
-  assert.deepEqual(
-    res.shares.map((s) => s.owedCents).sort((a, b) => b - a),
-    [334, 333, 333]
-  );
+  const total = res.splits.reduce((a: number, s: { amountPaise: number }) => a + s.amountPaise, 0);
+  assert.equal(total, 1000);
+  assert.deepEqual(res.splits, [
+    { userId: 'u-1', amountPaise: 334 },
+    { userId: 'u-2', amountPaise: 333 },
+    { userId: 'u-3', amountPaise: 333 },
+  ]);
 });
 
-test('F02-E2: exact, percent, shares, and adjustment splits all sum to costCents', () => {
-  const exact = computeSplitShares({
-    costCents: 5000,
-    payers: [{ userId: 'u-1', paidCents: 5000 }],
+test('exact and percent splits sum to amountPaise and reject mismatches', () => {
+  const exact = computeSplits({
+    amountPaise: 5000,
     participants: [
       { userId: 'u-1', value: 1500 },
       { userId: 'u-2', value: 3500 },
     ],
-    method: 'exact',
+    splitType: 'exact',
   });
   assert.equal(exact.ok, true);
 
-  const pct = computeSplitShares({
-    costCents: 10000,
-    payers: [{ userId: 'u-1', paidCents: 10000 }],
+  const badExact = computeSplits({
+    amountPaise: 5000,
+    participants: [
+      { userId: 'u-1', value: 1500 },
+      { userId: 'u-2', value: 3000 },
+    ],
+    splitType: 'exact',
+  });
+  assert.equal(badExact.ok, false);
+
+  const pct = computeSplits({
+    amountPaise: 10000,
     participants: [
       { userId: 'u-1', value: 33.33 },
       { userId: 'u-2', value: 33.33 },
       { userId: 'u-3', value: 33.34 },
     ],
-    method: 'percent',
+    splitType: 'percent',
   });
   assert.equal(pct.ok, true);
   if (pct.ok) {
-    assert.equal(pct.shares.reduce((a, s) => a + s.owedCents, 0), 10000);
+    assert.equal(
+      pct.splits.reduce((a: number, s: { amountPaise: number }) => a + s.amountPaise, 0),
+      10000
+    );
   }
 
-  const shares = computeSplitShares({
-    costCents: 9000,
-    payers: [{ userId: 'u-1', paidCents: 9000 }],
-    participants: [
-      { userId: 'u-1', value: 2 },
-      { userId: 'u-2', value: 1 },
-    ],
-    method: 'shares',
-  });
-  assert.equal(shares.ok, true);
-  if (shares.ok) {
-    assert.equal(shares.shares.find((s) => s.userId === 'u-1')?.owedCents, 6000);
-    assert.equal(shares.shares.find((s) => s.userId === 'u-2')?.owedCents, 3000);
-  }
-
-  const adj = computeSplitShares({
-    costCents: 5000,
-    payers: [{ userId: 'u-1', paidCents: 5000 }],
-    participants: [
-      { userId: 'u-1', value: 1000 },
-      { userId: 'u-2', value: 0 },
-    ],
-    method: 'adjustment',
-  });
-  assert.equal(adj.ok, true);
-  if (adj.ok) {
-    assert.equal(adj.shares.find((s) => s.userId === 'u-1')?.owedCents, 3000);
-    assert.equal(adj.shares.find((s) => s.userId === 'u-2')?.owedCents, 2000);
-  }
-});
-
-test('F02-E3 & F02-N1: multi-payer succeeds when matching; mismatched percent fails', () => {
-  const multi = computeSplitShares({
-    costCents: 10000,
-    payers: [
-      { userId: 'u-1', paidCents: 6000 },
-      { userId: 'u-2', paidCents: 4000 },
-    ],
-    participants: [{ userId: 'u-1' }, { userId: 'u-2' }],
-    method: 'equal',
-  });
-  assert.equal(multi.ok, true);
-
-  const badPct = computeSplitShares({
-    costCents: 1000,
-    payers: [{ userId: 'u-1', paidCents: 1000 }],
+  const badPct = computeSplits({
+    amountPaise: 1000,
     participants: [
       { userId: 'u-1', value: 40 },
       { userId: 'u-2', value: 50 },
     ],
-    method: 'percent',
+    splitType: 'percent',
   });
   assert.equal(badPct.ok, false);
 });
 
-test('F05-H1: simplifyDebts minimizes transfers while preserving net balances', () => {
-  // Anna (-2000), Bob (0), Charlie (+2000)
-  const transfers = simplifyDebts(
-    [
-      { userId: 'anna', netCents: -2000 },
-      { userId: 'bob', netCents: 0 },
-      { userId: 'charlie', netCents: 2000 },
-    ],
-    'USD'
-  );
-  assert.equal(transfers.length, 1);
-  assert.deepEqual(transfers[0], {
-    fromUserId: 'anna',
-    toUserId: 'charlie',
-    amountCents: 2000,
-    currencyCode: 'USD',
-  });
+test('simplifyDebts produces at most N-1 transfers and preserves net balances', () => {
+  const balances = [
+    { userId: 'a', netPaise: -2500 },
+    { userId: 'b', netPaise: -1500 },
+    { userId: 'c', netPaise: 0 },
+    { userId: 'd', netPaise: 4000 },
+  ];
+  const transfers = simplifyDebts(balances);
+  assert.ok(transfers.length <= balances.length - 1);
+
+  const netCheck = new Map<string, number>();
+  for (const t of transfers) {
+    netCheck.set(t.fromUserId, (netCheck.get(t.fromUserId) ?? 0) - t.amountPaise);
+    netCheck.set(t.toUserId, (netCheck.get(t.toUserId) ?? 0) + t.amountPaise);
+  }
+  assert.equal(netCheck.get('a'), -2500);
+  assert.equal(netCheck.get('b'), -1500);
+  assert.equal(netCheck.get('c') ?? 0, 0);
+  assert.equal(netCheck.get('d'), 4000);
 });

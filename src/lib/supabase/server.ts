@@ -1,8 +1,5 @@
 import { cookies } from 'next/headers';
 import { createServerClient } from '@supabase/ssr';
-import { eq } from 'drizzle-orm';
-import { db } from '@/db';
-import { users } from '@/db/schema';
 
 export async function createSupabaseServerClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -30,30 +27,11 @@ export async function createSupabaseServerClient() {
   });
 }
 
-export async function requireAppUser() {
+export async function getAuthenticatedUser() {
   const supabase = await createSupabaseServerClient();
-  if (!supabase) {
-    return { ok: false as const, status: 503, error: 'Supabase is not configured.' };
-  }
-
+  if (!supabase) return { supabase: null, user: null };
   const {
-    data: { user: authUser },
-    error,
+    data: { user },
   } = await supabase.auth.getUser();
-
-  if (error || !authUser) {
-    return { ok: false as const, status: 401, error: 'Unauthorized' };
-  }
-
-  const [appUser] = await db
-    .select()
-    .from(users)
-    .where(eq(users.authUserId, authUser.id))
-    .limit(1);
-
-  if (!appUser) {
-    return { ok: false as const, status: 403, error: 'User profile not initialized. Call /api/auth/claim-invites.' };
-  }
-
-  return { ok: true as const, authUser, appUser };
+  return { supabase, user };
 }

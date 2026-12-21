@@ -21,6 +21,8 @@ test-results/
 # Deployment & tooling
 .vercel/
 .agents/
+.impeccable/config.local.json
+.vscode/
 *.log
 
 # OS files

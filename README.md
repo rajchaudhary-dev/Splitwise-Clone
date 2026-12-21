@@ -1,56 +1,46 @@
-# SquareUp
+# EvenTab
 
-A full-stack, responsive shared-expense ledger for groups, roommates, and trips. Built with Next.js (App Router), TypeScript, Tailwind CSS, Drizzle ORM, and Supabase (Auth + PostgreSQL with Row Level Security).
+A minimal, reliable group expense splitter in ₹ (integer paise). Built with Next.js (App Router), TypeScript, Tailwind CSS, and Supabase (Auth + PostgreSQL with Row Level Security).
 
 ## Features
 
-- **Groups & Direct Friends:** Organize shared expenses in groups (Home, Trip, Couple, Other) or 1-on-1 with friends.
-- **Shadow Invite Claiming:** Log expenses against an email before the recipient registers; balances are claimed automatically on signup.
-- **5 Split Modes + Multi-Payer:** Equal, Exact, Percentage, Shares, and Adjustment (`+/-`) splits with deterministic minor-unit (integer cents) remainder allocation.
-- **Debt Simplification:** Per-currency greedy minimum-cash-flow algorithm collapses multi-person chains into the fewest transfers without altering net balances.
-- **Full Ledger Controls:** Edit, soft-delete with Undo toast, restore, comment threads, global activity audit feed, search, and CSV export.
-- **Multi-Currency:** Track balances per ISO 4217 currency with zero floating-point drift.
+- **Email Auth**: Sign up, log in, and log out via Supabase Auth (`@supabase/ssr`).
+- **Groups & Expiring Invite Links**: Create groups and invite members via random, revocable, expiring invite links (`/join/[token]`).
+- **Single-Payer Expenses**: Add, edit, and delete expenses split **equally**, by **exact ₹ amounts**, or by **percentage**, with deterministic paise remainder allocation.
+- **Per-Group Balances & Debt Simplification**: Live net balances computed from expenses and settlements, with greedy $O(N \log N)$ "who pays whom" simplification.
+- **Settle Up**: Record full or partial settlements in the group ledger (no real payment processing).
+- **Activity & Settings**: Group activity feed and editable profile name.
+- **Light & Dark Mode**: Restrained fintech theme responsive across mobile (`360px`), tablet (`768px`), and desktop (`1440px`).
 
-## Tech Stack
+## Environment Variables
 
-- **Frontend:** Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS, Lucide Icons
-- **Backend / DB:** Next.js Route Handlers, Zod validation, Drizzle ORM, PostgreSQL (Supabase) with RLS
-- **Auth:** Supabase Auth (Email/Password, Google OAuth, password reset) with local demo-workspace fallback
-- **Testing:** Node native test runner (`tests/ledger.test.mts`, `tests/routes.test.mjs`) + Playwright & axe-core specs (`e2e/flows.spec.ts`)
+Create `.env.local` from `.env.example`:
+
+```env
+NEXT_PUBLIC_SUPABASE_URL=https://<your-project-ref>.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=<your-anon-or-publishable-key>
+NEXT_PUBLIC_APP_URL=http://localhost:3000
+```
+
+> Never expose `SUPABASE_SERVICE_ROLE_KEY` to the browser or client bundle.
+
+## Database Migrations
+
+1. Apply [supabase/migrations/0001_eventab_schema.sql](supabase/migrations/0001_eventab_schema.sql) in the Supabase SQL Editor (or via Supabase CLI/MCP).
+2. Ensure `revoke_anon_rpc_execute` and `protect_group_owner_from_removal` are applied (all tables have RLS enabled, `group_member_balances` uses `security_invoker = true`, and multi-table writes run through `SECURITY DEFINER` RPCs with `SET search_path = public, pg_temp`).
 
 ## Getting Started
 
-1. **Install dependencies**
+```bash
+npm install
+npm run dev
+```
 
-   ```bash
-   npm install
-   ```
-
-2. **Configure environment variables**
-
-   ```bash
-   cp .env.example .env.local
-   ```
-
-   Fill in your Supabase credentials (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL`) and `CRON_SECRET`. *(The app also includes a local demo workspace at `/dashboard` when running without Supabase keys.)*
-
-3. **Apply database schema**
-
-   Run `replica/schema.sql` in the Supabase SQL Editor or push with Drizzle:
-
-   ```bash
-   npx drizzle-kit push
-   ```
-
-4. **Run locally**
-
-   ```bash
-   npm run dev
-   ```
+Open `http://localhost:3000`.
 
 ## Scripts
 
 - `npm run dev` — Start development server
-- `npm run build` — Create production build
+- `npm run build` — Production build
 - `npm run typecheck` — Run `tsc --noEmit`
-- `npm test` — Run ledger unit tests and live HTTP route checks
+- `npm test` — Run split-rounding, debt-simplification, and cross-group RLS tests

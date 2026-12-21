@@ -41,9 +41,9 @@ export function Input({
           id={inputId}
           aria-invalid={error ? 'true' : undefined}
           aria-describedby={error ? errorId : hint ? hintId : undefined}
-          className={`w-full h-10 bg-bg text-text text-sm rounded-sm border transition-colors duration-fast placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:bg-surface disabled:cursor-not-allowed ${
+          className={`w-full h-10 bg-bg text-text text-sm rounded-[6px] border transition-colors placeholder:text-text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:bg-surface-subtle disabled:cursor-not-allowed ${
             error ? 'border-danger' : 'border-border-input'
-          } ${prefixText ? 'pl-11 pr-3 font-mono tabular-nums' : 'px-3'} ${className}`}
+          } ${prefixText ? 'pl-11 pr-3 tabular-nums' : 'px-3'} ${className}`}
           {...rest}
         />
       </div>
