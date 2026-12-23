@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import QRCode from 'qrcode';
-import { ExternalLink } from 'lucide-react';
+import { Check, Copy, ExternalLink } from 'lucide-react';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 import { parseToPaise } from '@/lib/ledger';
 import { Button } from './ui/Button';
@@ -21,10 +21,19 @@ export interface SettlePreset {
   amountPaise?: number;
 }
 
+const UPI_ID_REGEX = /^[\w.\-]+@[\w.\-]+$/;
+
+function paiseToDecimalString(paise: number): string {
+  const whole = Math.floor(paise / 100);
+  const frac = String(paise % 100).padStart(2, '0');
+  return `${whole}.${frac}`;
+}
+
 export function SettleUpModal({
   open,
   onClose,
   groupId,
+  groupName,
   members,
   currentUserId,
   preset,
@@ -33,6 +42,7 @@ export function SettleUpModal({
   open: boolean;
   onClose: () => void;
   groupId: string;
+  groupName?: string;
   members: SettleMember[];
   currentUserId: string | null;
   preset?: SettlePreset | null;
@@ -42,7 +52,8 @@ export function SettleUpModal({
   const [toUserId, setToUserId] = useState('');
   const [amountInput, setAmountInput] = useState('');
   const [note, setNote] = useState('');
-  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [qrSvgDataUri, setQrSvgDataUri] = useState<string | null>(null);
+  const [copiedUpi, setCopiedUpi] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -50,6 +61,7 @@ export function SettleUpModal({
     if (!open) return;
     setError('');
     setNote('');
+    setCopiedUpi(false);
 
     const defaultFrom =
       preset?.fromUserId ??
@@ -64,42 +76,58 @@ export function SettleUpModal({
     setToUserId(defaultTo);
     setAmountInput(
       preset?.amountPaise && preset.amountPaise > 0
-        ? (preset.amountPaise / 100).toFixed(2)
+        ? paiseToDecimalString(preset.amountPaise)
         : ''
     );
   }, [open, preset, members, currentUserId]);
 
   const recipient = members.find((m) => m.userId === toUserId);
+  const rawUpi = recipient?.upiId?.trim() ?? '';
+  const validUpiId = rawUpi && UPI_ID_REGEX.test(rawUpi) ? rawUpi : null;
   const parsedPaise = parseToPaise(amountInput);
-  const canShowUpi = Boolean(
-    open && recipient?.upiId && parsedPaise && fromUserId && toUserId && fromUserId !== toUserId
-  );
 
-  const upiUrl = canShowUpi
-    ? `upi://pay?pa=${encodeURIComponent(recipient!.upiId!)}&pn=${encodeURIComponent(
-        recipient!.fullName
-      )}&am=${(parsedPaise! / 100).toFixed(2)}&cu=INR&tn=${encodeURIComponent(
-        note.trim() || 'EvenTab settlement'
-      )}`
-    : null;
+  const upiUrl = useMemo(() => {
+    if (!open || !validUpiId || !recipient || !fromUserId || !toUserId || fromUserId === toUserId) {
+      return null;
+    }
+    if (!parsedPaise || parsedPaise <= 0) {
+      return null;
+    }
+
+    const rawTn = note.trim() || (groupName ? `EvenTab - ${groupName}` : 'EvenTab settlement');
+    const tn = rawTn.slice(0, 80);
+
+    return `upi://pay?pa=${validUpiId}&pn=${encodeURIComponent(
+      recipient.fullName
+    )}&am=${paiseToDecimalString(parsedPaise)}&cu=INR&tn=${encodeURIComponent(tn)}`;
+  }, [open, validUpiId, recipient, fromUserId, toUserId, parsedPaise, note, groupName]);
 
   useEffect(() => {
     let active = true;
     if (!upiUrl) {
-      setQrDataUrl(null);
+      setQrSvgDataUri(null);
       return;
     }
-    QRCode.toDataURL(upiUrl, { width: 168, margin: 1 })
-      .then((url) => {
-        if (active) setQrDataUrl(url);
+    QRCode.toString(upiUrl, { type: 'svg', width: 144, margin: 1 })
+      .then((svg) => {
+        if (active) {
+          setQrSvgDataUri(`data:image/svg+xml;utf8,${encodeURIComponent(svg)}`);
+        }
       })
       .catch(() => {
-        if (active) setQrDataUrl(null);
+        if (active) setQrSvgDataUri(null);
       });
     return () => {
       active = false;
     };
   }, [upiUrl]);
+
+  const handleCopyUpi = async () => {
+    if (!validUpiId) return;
+    await navigator.clipboard.writeText(validUpiId);
+    setCopiedUpi(true);
+    setTimeout(() => setCopiedUpi(false), 2000);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -148,13 +176,9 @@ export function SettleUpModal({
   return (
     <Modal open={open} onClose={onClose} title="Settle up" size="sm">
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
-        <p className="text-xs text-text-muted">
-          Records a full or partial payment in your group ledger. Confirm below after paying.
-        </p>
-
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="settle-from" className="text-sm font-medium text-text">
+            <label htmlFor="settle-from" className="text-[14px] font-semibold text-text">
               Who paid
             </label>
             <select
@@ -164,7 +188,7 @@ export function SettleUpModal({
                 setFromUserId(e.target.value);
                 if (error) setError('');
               }}
-              className="h-11 md:h-10 px-3 bg-bg border border-border-input rounded-sm text-sm text-text focus:outline-none focus:border-accent"
+              className="h-10 px-3 bg-bg border border-border-input rounded-[6px] text-[14px] text-text focus:outline-none focus:ring-2 focus:ring-accent"
             >
               {members.map((m) => (
                 <option key={m.userId} value={m.userId}>
@@ -176,7 +200,7 @@ export function SettleUpModal({
           </div>
 
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="settle-to" className="text-sm font-medium text-text">
+            <label htmlFor="settle-to" className="text-[14px] font-semibold text-text">
               Paid to
             </label>
             <select
@@ -184,9 +208,10 @@ export function SettleUpModal({
               value={toUserId}
               onChange={(e) => {
                 setToUserId(e.target.value);
+                setCopiedUpi(false);
                 if (error) setError('');
               }}
-              className="h-11 md:h-10 px-3 bg-bg border border-border-input rounded-sm text-sm text-text focus:outline-none focus:border-accent"
+              className="h-10 px-3 bg-bg border border-border-input rounded-[6px] text-[14px] text-text focus:outline-none focus:ring-2 focus:ring-accent"
             >
               {members.map((m) => (
                 <option key={m.userId} value={m.userId}>
@@ -219,43 +244,67 @@ export function SettleUpModal({
           maxLength={200}
         />
 
-        {upiUrl && (
-          <div className="p-3.5 rounded-sm border border-border bg-bg space-y-3">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-text">Pay via UPI</span>
-              <span className="font-mono text-text-muted">{recipient?.upiId}</span>
+        {validUpiId && fromUserId !== toUserId && (
+          <div className="p-3.5 rounded-[6px] border border-border space-y-3">
+            <div className="flex items-center justify-between gap-2 text-[14px]">
+              <div className="min-w-0">
+                <span className="text-text-muted">UPI ID: </span>
+                <span className="font-semibold text-text break-all">{validUpiId}</span>
+              </div>
+              <Button size="sm" variant="secondary" onClick={handleCopyUpi}>
+                {copiedUpi ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    Copy
+                  </>
+                )}
+              </Button>
             </div>
 
-            {/* Mobile: deep link button */}
-            <a
-              href={upiUrl}
-              className="md:hidden inline-flex items-center justify-center gap-2 w-full h-11 rounded-sm bg-accent text-accent-fg text-sm font-semibold hover:bg-accent-hover shadow-cap"
-            >
-              Open UPI app
-              <ExternalLink className="w-4 h-4 shrink-0" aria-hidden="true" />
-            </a>
+            {upiUrl ? (
+              <>
+                <a
+                  href={upiUrl}
+                  className="md:hidden inline-flex items-center justify-center gap-2 w-full h-10 px-4 rounded-[6px] border border-border text-[14px] font-semibold text-text hover:bg-surface-subtle transition-colors"
+                >
+                  Pay via UPI app
+                  <ExternalLink className="w-4 h-4 shrink-0" aria-hidden="true" />
+                </a>
 
-            {/* Desktop: QR code */}
-            {qrDataUrl && (
-              <div className="hidden md:flex items-center gap-4">
-                <img
-                  src={qrDataUrl}
-                  alt={`UPI QR code for ${recipient?.fullName}`}
-                  width={120}
-                  height={120}
-                  className="rounded-sm border border-border bg-white p-1 shrink-0"
-                />
-                <p className="text-xs text-text-muted leading-relaxed">
-                  Scan with any UPI app to pay {recipient?.fullName}. After paying, click{' '}
-                  <strong className="font-semibold text-text">Record payment</strong> below.
-                </p>
-              </div>
+                {qrSvgDataUri && (
+                  <div className="hidden md:flex items-center gap-4">
+                    <img
+                      src={qrSvgDataUri}
+                      alt={`UPI QR code for ${recipient?.fullName}`}
+                      width={120}
+                      height={120}
+                      className="rounded-[6px] border border-border bg-white p-1 shrink-0"
+                    />
+                    <p className="text-[14px] text-text-muted">
+                      Scan with any UPI app to pay {recipient?.fullName}.
+                    </p>
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="text-[14px] text-text-muted">
+                Enter an amount above ₹0.00 to generate a UPI payment link and QR code.
+              </p>
             )}
+
+            <p className="text-[14px] text-text-muted">
+              Paying via UPI does not auto-record the settlement—click Record payment below.
+            </p>
           </div>
         )}
 
         {error && (
-          <p role="alert" className="text-sm text-danger bg-danger-surface rounded-sm px-3 py-2">
+          <p role="alert" className="text-[14px] text-danger bg-danger-surface rounded-[6px] px-3 py-2">
             {error}
           </p>
         )}

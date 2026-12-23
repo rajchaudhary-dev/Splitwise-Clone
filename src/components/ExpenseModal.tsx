@@ -13,6 +13,11 @@ import { Button } from './ui/Button';
 import { Input } from './ui/Input';
 import { Modal } from './ui/Modal';
 
+const isZeroOrEmptyAmount = (raw: string): boolean => {
+  const t = raw.trim();
+  return t === '' || /^0+(\.0{1,2})?$/.test(t);
+};
+
 export interface ExpenseMember {
   userId: string;
   fullName: string;
@@ -115,13 +120,17 @@ export function ExpenseModal({
     const selectedMembers = members.filter((m) => included[m.userId]);
     const participants = selectedMembers.map((m) => {
       if (splitType === 'exact') {
-        const raw = customValues[m.userId] ?? '';
-        if (raw.trim() === '') return { userId: m.userId, value: 0 };
-        const p = parseToPaise(raw);
+        const trimmed = (customValues[m.userId] ?? '').trim();
+        if (isZeroOrEmptyAmount(trimmed)) {
+          return { userId: m.userId, value: 0 };
+        }
+        const p = parseToPaise(trimmed);
         return { userId: m.userId, value: p ?? -1 };
       }
       if (splitType === 'percent') {
-        const n = Number(customValues[m.userId] ?? 0);
+        const trimmed = (customValues[m.userId] ?? '').trim();
+        if (trimmed === '') return { userId: m.userId, value: 0 };
+        const n = Number(trimmed);
         return { userId: m.userId, value: Number.isFinite(n) ? n : -1 };
       }
       return { userId: m.userId };
@@ -166,8 +175,8 @@ export function ExpenseModal({
 
     if (splitType === 'exact') {
       for (const m of selectedMembers) {
-        const raw = (customValues[m.userId] ?? '').trim();
-        if (raw !== '' && raw !== '0' && raw !== '0.00' && parseToPaise(raw) === null) {
+        const raw = customValues[m.userId] ?? '';
+        if (!isZeroOrEmptyAmount(raw) && parseToPaise(raw) === null) {
           setError(`Enter a valid ₹ amount for ${m.fullName}.`);
           return;
         }

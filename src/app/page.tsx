@@ -44,7 +44,7 @@ export default function LandingPage() {
               </Link>
               <Link
                 href="/login"
-                className="inline-flex items-center justify-center h-11 px-5 rounded-md bg-[#263C32] text-[#F7FAF4] text-sm font-semibold hover:opacity-95 transition-all whitespace-nowrap shadow-cap active:shadow-cap-press active:translate-y-[0.5px]"
+                className="inline-flex items-center justify-center h-11 px-5 rounded-[6px] bg-surface-subtle border border-border text-text text-sm font-semibold hover:bg-border/40 transition-colors whitespace-nowrap"
               >
                 Log in
               </Link>
@@ -86,7 +86,7 @@ export default function LandingPage() {
                     </span>
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-white truncate">Beach shack dinner</p>
-                      <p className="text-xs text-[#9a9a9e]">Paid by Aarav · equal</p>
+                      <p className="text-xs text-[#9a9a9e]">Paid by you · split equally (₹800 each)</p>
                     </div>
                   </div>
                   <span className="font-mono text-sm font-semibold tabular-nums text-white shrink-0">
@@ -101,7 +101,7 @@ export default function LandingPage() {
                     </span>
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-white truncate">Airport cab</p>
-                      <p className="text-xs text-[#9a9a9e]">Paid by Kabir · exact</p>
+                      <p className="text-xs text-[#9a9a9e]">Paid by Kabir · your share ₹500.00</p>
                     </div>
                   </div>
                   <span className="font-mono text-sm font-semibold tabular-nums text-white shrink-0">
@@ -147,44 +147,51 @@ export default function LandingPage() {
             </div>
           </div>
 
-          <div className="lg:col-span-7 divide-y divide-border border-y border-border">
-            <div className="py-5 flex items-start gap-4">
-              <span className="w-9 h-9 rounded-sm bg-surface border border-border shadow-card flex items-center justify-center shrink-0 text-accent-ink">
-                <Link2 className="w-4 h-4" aria-hidden="true" />
-              </span>
-              <div>
-                <h2 className="text-base font-semibold text-text">Expiring group invite links</h2>
-                <p className="text-sm text-text-muted mt-1">
-                  Share a random invite link that expires automatically. Only group members can read
-                  or write group expenses, enforced by Postgres Row Level Security.
-                </p>
+          <div className="lg:col-span-7 space-y-6">
+            <div className="divide-y divide-border border-y border-border">
+              <div className="py-5 flex items-start gap-4">
+                <span className="w-9 h-9 rounded-sm bg-surface border border-border flex items-center justify-center shrink-0 text-accent-ink">
+                  <Link2 className="w-4 h-4" aria-hidden="true" />
+                </span>
+                <div>
+                  <h2 className="text-base font-semibold text-text">Expiring group invite links</h2>
+                  <p className="text-sm text-text-muted mt-1">
+                    Share a random invite link that expires automatically so friends join directly.
+                  </p>
+                </div>
+              </div>
+
+              <div className="py-5 flex items-start gap-4">
+                <span className="w-9 h-9 rounded-sm bg-surface border border-border flex items-center justify-center shrink-0 text-accent-ink">
+                  <Scale className="w-4 h-4" aria-hidden="true" />
+                </span>
+                <div>
+                  <h2 className="text-base font-semibold text-text">Simplified who-pays-whom</h2>
+                  <p className="text-sm text-text-muted mt-1">
+                    Balances are computed live from expenses and settlements and collapsed into the
+                    fewest transfers.
+                  </p>
+                </div>
+              </div>
+
+              <div className="py-5 flex items-start gap-4">
+                <span className="w-9 h-9 rounded-sm bg-surface border border-border flex items-center justify-center shrink-0 text-accent-ink">
+                  <Check className="w-4 h-4" aria-hidden="true" />
+                </span>
+                <div>
+                  <h2 className="text-base font-semibold text-text">Full or partial settlements</h2>
+                  <p className="text-sm text-text-muted mt-1">
+                    Record UPI or cash repayments in one click and track every change in the activity
+                    feed.
+                  </p>
+                </div>
               </div>
             </div>
 
-            <div className="py-5 flex items-start gap-4">
-              <span className="w-9 h-9 rounded-sm bg-surface border border-border shadow-card flex items-center justify-center shrink-0 text-accent-ink">
-                <Scale className="w-4 h-4" aria-hidden="true" />
-              </span>
-              <div>
-                <h2 className="text-base font-semibold text-text">Simplified who-pays-whom</h2>
-                <p className="text-sm text-text-muted mt-1">
-                  Balances are computed live from expenses and settlements—never stored by hand—and
-                  collapsed into the fewest transfers.
-                </p>
-              </div>
-            </div>
-
-            <div className="py-5 flex items-start gap-4">
-              <span className="w-9 h-9 rounded-sm bg-surface border border-border shadow-card flex items-center justify-center shrink-0 text-accent-ink">
-                <Check className="w-4 h-4" aria-hidden="true" />
-              </span>
-              <div>
-                <h2 className="text-base font-semibold text-text">Full or partial settlements</h2>
-                <p className="text-sm text-text-muted mt-1">
-                  Record UPI or cash repayments in one click and track every change in the activity
-                  feed.
-                </p>
-              </div>
+            <div className="pt-2 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-text-muted">
+              <span className="font-semibold text-text">Under the hood:</span>
+              <span>Integer paise math (zero float drift)</span>
+              <span>Postgres Row Level Security per group</span>
             </div>
           </div>
         </section>

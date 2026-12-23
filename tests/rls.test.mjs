@@ -82,6 +82,12 @@ test('RLS: unauthenticated client cannot execute mutating RPCs', async (t) => {
     p_group_id: '00000000-0000-0000-0000-000000000000',
   });
   assert.ok(archiveErr, 'Expected anon archive_group to fail');
+
+  const { error: renameErr } = await client.rpc('rename_group', {
+    p_group_id: '00000000-0000-0000-0000-000000000000',
+    p_name: 'Hacked',
+  });
+  assert.ok(renameErr, 'Expected anon rename_group to fail');
 });
 
 test('RLS: get_invite_preview rejects invalid token without leaking group data', async (t) => {

@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Activity } from 'lucide-react';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
-import { formatPaise } from '@/lib/ledger';
+import { formatDateIN, formatPaise } from '@/lib/ledger';
 import { AppShell } from '@/components/AppShell';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -148,7 +148,7 @@ export default function ActivityPage() {
                       </p>
                       <p className="text-xs text-text-muted mt-0.5">
                         {item.groups?.name ? `${item.groups.name} · ` : ''}
-                        {new Date(item.created_at).toLocaleString('en-IN')}
+                        {formatDateIN(item.created_at, { includeTime: true })}
                       </p>
                     </div>
                     <Link

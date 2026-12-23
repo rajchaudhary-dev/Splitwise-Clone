@@ -9,15 +9,17 @@ import {
   Check,
   Copy,
   Crown,
+  HandCoins,
   Link2,
   LogOut,
+  MoreVertical,
   Receipt,
   Trash2,
   UserMinus,
   Users,
 } from 'lucide-react';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
-import { formatPaise, simplifyDebts, type SplitType } from '@/lib/ledger';
+import { formatDateIN, formatPaise, simplifyDebts, type SplitType } from '@/lib/ledger';
 import { AppShell } from '@/components/AppShell';
 import { ExpenseModal, type EditableExpense } from '@/components/ExpenseModal';
 import { SettleUpModal, type SettlePreset } from '@/components/SettleUpModal';
@@ -99,6 +101,7 @@ export default function GroupDetailPage({ params }: { params: Promise<{ id: stri
   const [transferringUserId, setTransferringUserId] = useState<string | null>(null);
   const [leavingGroup, setLeavingGroup] = useState(false);
   const [archivingGroup, setArchivingGroup] = useState(false);
+  const [openMemberMenuId, setOpenMemberMenuId] = useState<string | null>(null);
 
   // Settlement detail & delete modal
   const [selectedSettlement, setSelectedSettlement] = useState<SettlementItem | null>(null);
@@ -259,10 +262,7 @@ export default function GroupDetailPage({ params }: { params: Promise<{ id: stri
       } else {
         const next = [entry];
         map.set(entry.dateStr, next);
-        const label = new Date(`${entry.dateStr}T00:00:00`).toLocaleDateString('en-IN', {
-          day: 'numeric',
-          month: 'short',
-        });
+        const label = formatDateIN(entry.dateStr, { includeYear: false });
         groupsByDate.push({ dateStr: entry.dateStr, label, entries: next });
       }
     }
@@ -282,10 +282,10 @@ export default function GroupDetailPage({ params }: { params: Promise<{ id: stri
     setManageError('');
     setRenaming(true);
     try {
-      const { error: upErr } = await supabase
-        .from('groups')
-        .update({ name: trimmed, updated_at: new Date().toISOString() })
-        .eq('id', id);
+      const { error: upErr } = await supabase.rpc('rename_group', {
+        p_group_id: id,
+        p_name: trimmed,
+      });
       if (upErr) {
         setManageError(upErr.message);
         return;
@@ -450,6 +450,7 @@ export default function GroupDetailPage({ params }: { params: Promise<{ id: stri
   const isOwner = members.some((m) => m.userId === currentUserId && m.role === 'owner');
   const isArchived = Boolean(archivedAt);
   const myBalancePaise = members.find((m) => m.userId === currentUserId)?.netPaise ?? 0;
+  const totalSpentPaise = expenses.reduce((sum, e) => sum + e.amount_paise, 0);
 
   const transfers = simplifyDebts(
     members.map((m) => ({ userId: m.userId, netPaise: m.netPaise }))
@@ -543,21 +544,24 @@ export default function GroupDetailPage({ params }: { params: Promise<{ id: stri
                   <span className="text-[14px] text-text-muted">· Archived</span>
                 )}
               </div>
-              <p className="text-[14px] text-text-muted">
-                {members.length} {members.length === 1 ? 'member' : 'members'}
+              <p className="text-[14px] text-text-muted tabular-nums">
+                {members.length} {members.length === 1 ? 'member' : 'members'} · Total spent{' '}
+                {formatPaise(totalSpentPaise)}
               </p>
             </div>
 
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => {
                 setManageError('');
+                setOpenMemberMenuId(null);
                 setManageOpen(true);
               }}
-              className="text-[14px] font-semibold text-text-muted hover:text-text py-1 rounded-[6px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
-              Members
-            </button>
+              <Users className="w-4 h-4 shrink-0" aria-hidden="true" />
+              Members ({members.length})
+            </Button>
           </div>
         </header>
 
@@ -754,8 +758,9 @@ export default function GroupDetailPage({ params }: { params: Promise<{ id: stri
                           >
                             <div className="min-w-0">
                               <p className="text-[16px] text-text truncate">{label}</p>
-                              <p className="text-[14px] text-text-muted mt-0.5">
-                                Settlement{s.note ? ` · ${s.note}` : ''}
+                              <p className="text-[14px] text-text-muted mt-0.5 inline-flex items-center gap-1.5">
+                                <HandCoins className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                                <span>Settlement{s.note ? ` · ${s.note}` : ''}</span>
                               </p>
                             </div>
                             <span className="text-[16px] font-semibold text-text-muted tabular-nums shrink-0">
@@ -801,11 +806,7 @@ export default function GroupDetailPage({ params }: { params: Promise<{ id: stri
                 {formatPaise(selectedSettlement.amount_paise)}
               </p>
               <p className="text-[14px] text-text-muted">
-                {new Date(selectedSettlement.settled_at).toLocaleDateString('en-IN', {
-                  day: 'numeric',
-                  month: 'short',
-                  year: 'numeric',
-                })}
+                {formatDateIN(selectedSettlement.settled_at)}
                 {selectedSettlement.note ? ` · ${selectedSettlement.note}` : ''}
               </p>
             </div>
@@ -900,9 +901,11 @@ export default function GroupDetailPage({ params }: { params: Promise<{ id: stri
                       className="flex items-center justify-between gap-2 p-2.5 rounded-[6px] border border-border text-[14px]"
                     >
                       <div className="min-w-0">
-                        <p className="text-text truncate">/join/{inv.token}</p>
+                        <p className="text-text truncate">
+                          {typeof window !== 'undefined' ? window.location.origin : ''}/join/{inv.token}
+                        </p>
                         <p className="text-text-muted">
-                          Expires {new Date(inv.expires_at).toLocaleDateString()}
+                          Expires {formatDateIN(inv.expires_at)}
                         </p>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
@@ -955,32 +958,54 @@ export default function GroupDetailPage({ params }: { params: Promise<{ id: stri
                     </p>
                     <p className="text-text-muted truncate">{m.email}</p>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <span className="tabular-nums text-text-muted mr-1">
+                  <div className="flex items-center gap-2 shrink-0 relative">
+                    <span className="tabular-nums text-text-muted text-right">
                       {formatPaise(m.netPaise)}
                     </span>
-                    {!isArchived && isOwner && m.role !== 'owner' && m.userId !== currentUserId && (
+                    {!isArchived && isOwner && m.role !== 'owner' && m.userId !== currentUserId ? (
                       <>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          loading={transferringUserId === m.userId}
-                          onClick={() => handleTransferOwnership(m.userId)}
+                        <button
+                          type="button"
+                          aria-label={`Actions for ${m.fullName}`}
+                          aria-expanded={openMemberMenuId === m.userId}
+                          onClick={() =>
+                            setOpenMemberMenuId((cur) => (cur === m.userId ? null : m.userId))
+                          }
+                          className="p-1.5 rounded-[6px] text-text-muted hover:text-text hover:bg-surface-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                         >
-                          <Crown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                          Make owner
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          loading={removingUserId === m.userId}
-                          onClick={() => handleRemoveMember(m.userId)}
-                          aria-label={`Remove ${m.fullName}`}
-                        >
-                          <UserMinus className="w-3.5 h-3.5 shrink-0 text-danger" aria-hidden="true" />
-                          Remove
-                        </Button>
+                          <MoreVertical className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                        {openMemberMenuId === m.userId && (
+                          <div className="absolute right-0 top-full mt-1 z-20 w-44 rounded-[6px] border border-border bg-bg py-1">
+                            <button
+                              type="button"
+                              disabled={transferringUserId === m.userId}
+                              onClick={() => {
+                                setOpenMemberMenuId(null);
+                                handleTransferOwnership(m.userId);
+                              }}
+                              className="w-full px-3 py-2 text-left text-[14px] text-text hover:bg-surface-subtle flex items-center gap-2 disabled:opacity-50"
+                            >
+                              <Crown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              Make owner
+                            </button>
+                            <button
+                              type="button"
+                              disabled={removingUserId === m.userId}
+                              onClick={() => {
+                                setOpenMemberMenuId(null);
+                                handleRemoveMember(m.userId);
+                              }}
+                              className="w-full px-3 py-2 text-left text-[14px] text-danger hover:bg-danger-surface flex items-center gap-2 disabled:opacity-50"
+                            >
+                              <UserMinus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              Remove
+                            </button>
+                          </div>
+                        )}
                       </>
+                    ) : (
+                      isOwner && <span className="w-7" aria-hidden="true" />
                     )}
                   </div>
                 </li>
@@ -1035,6 +1060,7 @@ export default function GroupDetailPage({ params }: { params: Promise<{ id: stri
         open={settleModalOpen}
         onClose={() => setSettleModalOpen(false)}
         groupId={id}
+        groupName={groupName}
         members={members.map((m) => ({
           userId: m.userId,
           fullName: m.fullName,

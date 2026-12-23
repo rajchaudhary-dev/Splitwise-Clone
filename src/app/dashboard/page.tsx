@@ -86,6 +86,8 @@ export default function DashboardPage() {
   const activeGroups = groups.filter((g) => !g.archivedAt);
   const archivedGroups = groups.filter((g) => Boolean(g.archivedAt));
   const totalNetPaise = activeGroups.reduce((acc, g) => acc + g.netPaise, 0);
+  const totalOwedToYouPaise = activeGroups.reduce((acc, g) => acc + (g.netPaise > 0 ? g.netPaise : 0), 0);
+  const totalYouOwePaise = activeGroups.reduce((acc, g) => acc + (g.netPaise < 0 ? Math.abs(g.netPaise) : 0), 0);
 
   const netLabel =
     totalNetPaise > 0
@@ -124,20 +126,37 @@ export default function DashboardPage() {
             aria-label="Loading balance"
           />
         ) : (
-          <section className="rounded-lg bg-surface border border-border shadow-card p-6 flex flex-wrap items-end justify-between gap-4">
-            <div>
-              <p className="text-sm font-medium text-text-muted">{netLabel}</p>
-              <p
-                className={`mt-1.5 font-mono text-3xl sm:text-4xl font-bold tracking-[-0.02em] tabular-nums ${netColor}`}
-              >
-                {totalNetPaise === 0
-                  ? formatPaise(0)
-                  : `${totalNetPaise > 0 ? '+' : '-'}${formatPaise(Math.abs(totalNetPaise))}`}
-              </p>
+          <section className="rounded-lg bg-surface border border-border p-6 space-y-4">
+            <div className="flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <p className="text-sm font-medium text-text-muted">{netLabel}</p>
+                <p
+                  className={`mt-1.5 text-3xl sm:text-4xl font-semibold tabular-nums ${netColor}`}
+                >
+                  {totalNetPaise === 0
+                    ? formatPaise(0)
+                    : `${totalNetPaise > 0 ? '+' : '-'}${formatPaise(Math.abs(totalNetPaise))}`}
+                </p>
+              </div>
+              <span className="text-xs font-medium text-text-muted px-2.5 py-1 rounded-[6px] bg-surface-subtle">
+                {activeGroups.length} {activeGroups.length === 1 ? 'group' : 'groups'}
+              </span>
             </div>
-            <span className="text-xs font-medium text-text-muted px-2.5 py-1 rounded-pill bg-surface-subtle">
-              {activeGroups.length} {activeGroups.length === 1 ? 'group' : 'groups'}
-            </span>
+
+            <div className="pt-3 border-t border-border flex flex-wrap items-center gap-x-6 gap-y-1 text-sm">
+              <span className="text-text-muted">
+                You owe:{' '}
+                <strong className={`font-semibold tabular-nums ${totalYouOwePaise > 0 ? 'text-danger' : 'text-text'}`}>
+                  {formatPaise(totalYouOwePaise)}
+                </strong>
+              </span>
+              <span className="text-text-muted">
+                You&apos;re owed:{' '}
+                <strong className={`font-semibold tabular-nums ${totalOwedToYouPaise > 0 ? 'text-success' : 'text-text'}`}>
+                  {formatPaise(totalOwedToYouPaise)}
+                </strong>
+              </span>
+            </div>
           </section>
         )}
 
@@ -176,7 +195,7 @@ export default function DashboardPage() {
                 {activeGroups.map((g) => {
                   const statusText =
                     g.netPaise > 0
-                      ? `owes you ${formatPaise(g.netPaise)}`
+                      ? `you are owed ${formatPaise(g.netPaise)}`
                       : g.netPaise < 0
                       ? `you owe ${formatPaise(Math.abs(g.netPaise))}`
                       : 'settled up';

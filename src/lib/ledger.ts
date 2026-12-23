@@ -48,6 +48,36 @@ export function formatPaise(paise: number): string {
 }
 
 /**
+ * Formats an ISO date or timestamp consistently in en-IN (e.g. "30 Dec 2026").
+ */
+export function formatDateIN(
+  input: string | Date,
+  opts: { includeYear?: boolean; includeTime?: boolean } = {}
+): string {
+  const { includeYear = true, includeTime = false } = opts;
+  const date =
+    typeof input === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input)
+      ? new Date(`${input}T00:00:00`)
+      : new Date(input);
+
+  if (includeTime) {
+    return date.toLocaleString('en-IN', {
+      day: 'numeric',
+      month: 'short',
+      ...(includeYear ? { year: 'numeric' } : {}),
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  }
+
+  return date.toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    ...(includeYear ? { year: 'numeric' } : {}),
+  });
+}
+
+/**
  * Distributes leftover paise 1 paisa at a time in deterministic userId ascending order
  * so splits always sum exactly to targetPaise.
  */

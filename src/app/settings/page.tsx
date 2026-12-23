@@ -199,7 +199,7 @@ export default function SettingsPage() {
                 <Save className="w-4 h-4 shrink-0" aria-hidden="true" />
                 Save profile
               </Button>
-              <Button type="button" variant="danger" loading={signingOut} onClick={handleLogOut}>
+              <Button type="button" variant="ghost" size="sm" loading={signingOut} onClick={handleLogOut}>
                 <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
                 Log out
               </Button>
